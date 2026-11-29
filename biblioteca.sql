@@ -127,6 +127,14 @@ BEGIN
    END IF;
 END //
 
+-- RC-02.2: Cuando un ejemplar prestado es devuelto pasa a estar disponible en la biblioteca
+CREATE OR REPLACE TRIGGER trgDevolucionEjemplar
+BEFORE UPDATE ON prestamos FOR EACH ROW
+BEGIN
+		IF (OLD.fechaDevolucion IS NULL AND NEW.fechaDevolucion IS NOT NULL) THEN 
+			UPDATE ejemplares SET disponibilidad = TRUE WHERE oidE = NEW.oidE;
+		END IF;
+END //
 
 DELIMITER ;
 
