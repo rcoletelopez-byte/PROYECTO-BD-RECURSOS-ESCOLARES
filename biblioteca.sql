@@ -137,7 +137,7 @@ BEGIN
 END //
 
 -- RC-02.4: Establece el orden de prioridad a la hora de hacer la reserva de un libro.
-CREATE OR REPLACE TRIGGER trg
+CREATE OR REPLACE TRIGGER trgOrdenPrioridadReserva
 BEFORE INSERT ON reservas
 FOR EACH ROW
 BEGIN
