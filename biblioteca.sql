@@ -31,11 +31,11 @@ UNIQUE (titulo, editorial)
 
 CREATE TABLE ejemplares(
 oidE SMALLINT AUTO_INCREMENT PRIMARY KEY,
-codigo INT UNIQUE NOT NULL,
-estadoConservacion VARCHAR(60),
+codigo INT NOT NULL UNIQUE,                                                 -- R06: El codigo del ejemplar debe ser único.
+estadoConservacion ENUM ('Muy bueno','Bueno', 'Malo', 'Muy malo'),
 disponibilidad BOOLEAN,
 oidL SMALLINT,
-FOREIGN KEY (oidL) REFERENCES libros(oidL) ON UPDATE CASCADE 
+FOREIGN KEY (oidL) REFERENCES libros(oidL) ON UPDATE CASCADE
 );
 
 CREATE TABLE prestamos(
@@ -43,7 +43,7 @@ oidP SMALLINT AUTO_INCREMENT PRIMARY KEY,
 fechaInicio DATE DEFAULT SYSDATE(),
 fechaLimite DATE,
 fechaDevolucion DATE DEFAULT NULL,
-dni VARCHAR (40),
+dni VARCHAR (40) NOT NULL,
 oidE SMALLINT,
 FOREIGN KEY (dni) REFERENCES alumnos(dni) ON UPDATE CASCADE ,
 FOREIGN KEY (oidE) REFERENCES ejemplares(oidE) ON UPDATE CASCADE,
@@ -70,93 +70,63 @@ FOREIGN KEY (dni) REFERENCES alumnos(dni),
 FOREIGN KEY (oidL) REFERENCES libros(oidL) ON UPDATE CASCADE,
 CONSTRAINT ordenPositivo CHECK (ordenPrioridad >= 0)
 );
+
+
+-- TRIGGERS 
+
 DELIMITER //
 
 -- RN-01: Bloquea nuevos préstamos si el alumno tiene algún libro vencido sin devolver
-CREATE OR REPLACE TRIGGER tPrestamosBiRn01
+CREATE OR REPLACE TRIGGER trgPrestamosVencidos
 BEFORE INSERT ON prestamos
 FOR EACH ROW
 BEGIN
-    IF NEW.fechaDevolucion IS NULL THEN
-        IF (SELECT COUNT(*) FROM prestamos WHERE dni = NEW.dni AND fechaDevolucion IS NULL AND fechaLimite < NEW.fechaInicio) > 0 THEN
+      IF (SELECT COUNT(*) FROM prestamos WHERE dni = NEW.dni AND fechaDevolucion IS NULL AND fechaLimite < NEW.fechaInicio) > 0 THEN
             SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'RN-01: el alumno tiene préstamos vencidos sin devolver';
-        END IF;
+            SET MESSAGE_TEXT = 'RN-01: el alumno no puede tomar prestado un nuevo libro al tener préstamos vencidos sin devolver';
     END IF;
 END //
 
--- RN-02 (1/2): Exige una incidencia en el último préstamo antes de marcar el ejemplar como deteriorado o dañado
-CREATE OR REPLACE TRIGGER tEjemplaresBuRn02
-BEFORE UPDATE ON ejemplares
+-- RN-02 Actualizamos el estado de conservacion del ejemplar y si es muy malo ya no estará disponible
+CREATE OR REPLACE TRIGGER trgIncidenciaEjemplares
+BEFORE INSERT ON incidencias 
 FOR EACH ROW
-BEGIN
-    IF NEW.estadoConservacion IN ('Deteriorado', 'Dañado')
-       AND IFNULL(OLD.estadoConservacion, '') NOT IN ('Deteriorado', 'Dañado') THEN
-        IF NOT EXISTS (
-            SELECT 1
-            FROM incidencias
-            WHERE oidP = (
-                SELECT oidP
-                FROM prestamos
-                WHERE oidE = NEW.oidE
-                ORDER BY fechaInicio DESC, oidP DESC
-                LIMIT 1
-            )
-        ) THEN
-            SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'RN-02: para marcar un ejemplar como deteriorado hay que registrar la incidencia en su último préstamo';
-        END IF;
-    END IF;
-END //
+BEGIN 
+      DECLARE ejemplarDanado ROW TYPE OF ejemplares;
+      SELECT e.oidE, e.codigo, e.estadoConservacion, e.disponibilidad, e.oidL INTO ejemplarDanado
+		FROM prestamos p
+    	JOIN ejemplares e ON p.oidE = e.oidE
+    	WHERE p.oidP = NEW.oidP;
+      
+		IF NEW.gravedad IN ('Leve' , 'Media') THEN
+		   IF (ejemplarDanado.estadoConservacion IN ('Muy bueno', 'Bueno')) THEN 
+		      UPDATE ejemplares SET estadoConservacion = 'Malo' WHERE ejemplarDanado.oidE = oidE;
+		   ELSEIF (ejemplarDanado.estadoConservacion = 'Malo') THEN 
+		   	UPDATE ejemplares SET estadoConservacion = 'Muy malo' WHERE ejemplarDanado.oidE = oidE;
+		   ELSE 
+		      UPDATE ejemplares SET disponibilidad = FALSE WHERE ejemplarDanado.oidE = oidE;
+		   END IF;
+		
+		ELSE 
+			UPDATE ejemplares SET disponibilidad = FALSE WHERE ejemplarDanado.oidE = oidE;
+		
+		END IF;
+END//
 
--- RN-02 (2/2): Asegura que cualquier incidencia registrada se asocie al último préstamo del ejemplar
-CREATE OR REPLACE TRIGGER tIncidenciasBiRn02
-BEFORE INSERT ON incidencias
-FOR EACH ROW
-BEGIN
-    IF EXISTS (
-        SELECT 1
-        FROM prestamos p1
-        JOIN prestamos p2 ON p2.oidE = p1.oidE
-        WHERE p1.oidP = NEW.oidP
-          AND (p2.fechaInicio > p1.fechaInicio OR (p2.fechaInicio = p1.fechaInicio AND p2.oidP > p1.oidP))
-    ) THEN
-        SIGNAL SQLSTATE '45000'
-        SET MESSAGE_TEXT = 'RN-02: la incidencia debe asociarse al último préstamo del ejemplar';
-    END IF;
-END //
-
--- RN-03: Impide tener más de 2 libros de lectura en préstamo activo simultáneamente (excluye libros de texto)
-CREATE OR REPLACE TRIGGER tPrestamosBiRn03
+-- RN-03: Impide tener más de 2 libros de lectura en préstamo activo simultáneamente (excluyendo libros obligatorios) 
+CREATE OR REPLACE TRIGGER trgLimitePrestamos
 BEFORE INSERT ON prestamos
 FOR EACH ROW
 BEGIN
-    IF NEW.fechaDevolucion IS NULL THEN
-        IF (SELECT l.genero FROM ejemplares e JOIN libros l ON l.oidL = e.oidL WHERE e.oidE = NEW.oidE) <> 'Texto' THEN
-            IF (
-                SELECT COUNT(*)
-                FROM prestamos p
-                JOIN ejemplares e ON e.oidE = p.oidE
-                JOIN libros l ON l.oidL = e.oidL
-                WHERE p.dni = NEW.dni AND p.fechaDevolucion IS NULL AND l.genero <> 'Texto'
-            ) >= 2 THEN
-                SIGNAL SQLSTATE '45000'
-                SET MESSAGE_TEXT = 'RN-03: máximo 2 libros de lectura en préstamo activo';
-            END IF;
-        END IF;
-    END IF;
+   IF ((SELECT esLecturaObligatoria FROM ejemplares NATURAL JOIN libros WHERE NEW.oidE= oidE) IS FALSE) THEN
+      IF ((SELECT COUNT(*) FROM prestamos NATURAL JOIN ejemplares NATURAL JOIN libros 
+		WHERE dni= NEW.dni AND fechaDevolucion IS NULL AND esLecturaObligatoria IS FALSE) >= 2) THEN
+         SIGNAL SQLSTATE '45000'
+         SET MESSAGE_TEXT = 'RN-03: máximo 2 libros de lectura en préstamo activo';
+      END IF;
+   END IF;
 END //
 
--- RN-06: Garantiza que cada ejemplar físico posea un código identificativo único
-CREATE OR REPLACE TRIGGER tEjemplaresBiRn06
-BEFORE INSERT ON ejemplares
-FOR EACH ROW
-BEGIN
-    IF EXISTS (SELECT 1 FROM ejemplares WHERE codigo = NEW.codigo) THEN
-        SIGNAL SQLSTATE '45000'
-        SET MESSAGE_TEXT = 'RN-06: ya existe un ejemplar registrado con ese código';
-    END IF;
-END //
 
 DELIMITER ;
 
@@ -185,53 +155,41 @@ INSERT INTO libros (oidL, titulo, editorial, genero, esLecturaObligatoria) VALUE
 (6,  'El Hobbit',                 'Minotauro',  'Fantasía',        TRUE),
 (7,  'La sombra del viento',      'Planeta',    'Misterio',        FALSE),
 (8,  'Los juegos del hambre',     'Molino',     'Juvenil',         FALSE),
-(9,  'Matemáticas 5.º',           'Santillana', 'Texto',           FALSE),
-(10, 'Lengua Castellana 6.º',     'Santillana', 'Texto',           FALSE),
+(9,  'Matemáticas 5.º',           'Santillana', 'Didactico',           FALSE),
+(10, 'Lengua Castellana 6.º',     'Santillana', 'Didactico',           FALSE),
 (11, 'Fundación',                 'Debolsillo', 'Ciencia Ficción', FALSE);
 
 -- Ejemplares (nacen en TRUE para que RC-02.1 permita registrar sus préstamos activos)
 INSERT INTO ejemplares (oidE, codigo, estadoConservacion, disponibilidad, oidL) VALUES
-(1,  1,  'Perfecto', TRUE, 1),
-(2,  2,  'Perfecto', TRUE, 2),
+(1,  1,  'Bueno', TRUE, 1),
+(2,  2,  'Muy bueno', TRUE, 2),
 (3,  3,  'Bueno',    TRUE, 6),
-(4,  4,  'Perfecto', TRUE, 6),
-(5,  5,  'Regular',  TRUE, 6),
+(4,  4,  'Malo', TRUE, 6),
+(5,  5,  'Muy malo',  TRUE, 6),
 (6,  6,  'Bueno',    TRUE, 7),
-(7,  7,  'Regular',  TRUE, 8),
+(7,  7,  'Muy bueno',  TRUE, 8),
 (8,  8,  'Bueno',    TRUE, 9),
 (9,  9,  'Bueno',    TRUE, 9),
-(10, 10, 'Perfecto', TRUE, 4),
-(11, 11, 'Perfecto', TRUE, 3),
-(12, 12, 'Perfecto', TRUE, 5),
-(13, 13, 'Perfecto', TRUE, 10);
+(10, 10, 'Malo', TRUE, 4),
+(11, 11, 'Malo', TRUE, 3),
+(12, 12, 'Muy malo', TRUE, 5),
+(13, 13, 'Muy bueno', TRUE, 10);
 
 -- Préstamos
 INSERT INTO prestamos (oidP, fechaInicio, fechaLimite, fechaDevolucion, dni, oidE) VALUES
 (1,  '2026-10-01', '2026-10-15', '2026-10-14', '51234876P', 2),
 (2,  '2026-10-25', '2026-11-05', '2026-11-02', '72940183F', 2),
 (3,  '2026-10-20', '2026-10-30', NULL,         '77975237R', 1),
-(4,  '2026-10-28', '2026-11-11', NULL,         '40679852K', 11),
+(4,  '2026-10-28', '2026-11-11', NULL,         '40679852K', 9),
 (5,  '2026-10-25', '2026-11-05', NULL,         '40679852K', 10),
 (7,  '2026-09-10', '2026-09-24', '2026-09-22', '77975237R', 3),
 (8,  '2026-09-28', '2026-10-12', '2026-10-20', '89635244G', 3),
 (9,  '2026-11-18', '2026-12-02', NULL,         '89635244G', 4),
 (10, '2026-11-09', '2026-11-30', NULL,         '56789012E', 8),
 (11, '2026-11-09', '2026-11-30', NULL,         '56789012E', 13),
-(12, '2026-11-10', '2026-11-30', NULL,         '56789012E', 6),
-(13, '2026-10-05', '2026-10-19', '2026-10-19', '23456789B', 7),
-(14, '2026-09-15', '2026-09-29', '2026-09-25', '12345678A', 12);
+(12, '2026-10-05', '2026-10-19', '2026-10-19', '23456789B', 7),
+(13, '2026-09-15', '2026-09-29', '2026-09-25', '12345678A', 12);
 
--- Incidencias
-INSERT INTO incidencias (descripcionDesperfecto, gravedad, oidP) VALUES
-('Páginas arrancadas', 'Alta',  2),
-('Páginas pintadas',   'Leve',  8),
-('Libro mojado',       'Media', 13),
-('Páginas pintadas',   'Leve',  13);
-
--- Escenario 2 (RN-02): Se marca Matilda (ejemplar 2) como Deteriorado tras registrar la incidencia en el préstamo 2
-UPDATE ejemplares
-SET estadoConservacion = 'Deteriorado'
-WHERE oidE = 2;
 
 -- Escenario 6: Préstamo activo de Nuria sobre Matilda (ejemplar 2)
 INSERT INTO prestamos (oidP, fechaInicio, fechaLimite, fechaDevolucion, dni, oidE) VALUES
@@ -253,108 +211,56 @@ INSERT INTO reservas (fechaSolicitud, ordenPrioridad, estadoReserva, dni, oidL) 
 ('2026-11-10', 1, 'Pendiente',  '12345678A', 11);
 
 -- =====================================================================
--- 1. PRUEBAS PARA tPrestamosBiRn01 (RN-01: Bloqueo por préstamos vencidos)
+-- 1. PRUEBAS PARA RN-01: Bloqueo por préstamos vencidos
 -- =====================================================================
 
--- [FALLA - Salta tPrestamosBiRn01]
 -- Juan (77975237R) tiene el préstamo 3 vencido desde el 2026-10-30 (Escenario 1).
 -- Al intentar sacar otro libro el 2026-11-02, el trigger bloquea el INSERT.
--- INSERT INTO prestamos (fechaInicio, fechaLimite, fechaDevolucion, dni, oidE)
--- VALUES ('2026-11-02', '2026-11-16', NULL, '77975237R', 3);
-
--- [PASA - No salta]
--- Rafael (89635244G) tiene el préstamo 9 activo, pero vence el 2026-12-02 (en plazo).
--- Como no tiene ningún préstamo vencido el 2026-11-20, el INSERT se permite.
- INSERT INTO prestamos (fechaInicio, fechaLimite, fechaDevolucion, dni, oidE)
- VALUES ('2026-11-20', '2026-12-04', NULL, '89635244G', 5);
-
+#INSERT INTO prestamos (fechaInicio, fechaLimite, fechaDevolucion, dni, oidE)
+#VALUES ('2026-11-02', '2026-11-16', NULL, '77975237R', 3);
 
 -- =====================================================================
--- 2. PRUEBAS PARA tIncidenciasBiRn02 (RN-02: Incidencia al último préstamo)
+-- 2. PRUEBAS RN-02: Incidencia al último préstamo
 -- =====================================================================
 
--- [FALLA - Salta tIncidenciasBiRn02]
--- El ejemplar 3 (El Hobbit) tuvo primero el préstamo 7 (Juan) y después el 8 (Rafael).
--- Al intentar asociar un desperfecto al préstamo antiguo (7), el trigger lo rechaza.
--- INSERT INTO incidencias (descripcionDesperfecto, gravedad, oidP)
--- VALUES ('Páginas pintadas', 'Leve', 7);
+-- 1. Gravedad 'Leve' sobre oidE = 2 ('Muy bueno') -> estadoConservacion pasa a 'Malo'
+INSERT INTO incidencias (descripcionDesperfecto, gravedad, oidP) VALUES
+('Páginas pintadas', 'Leve', 1);
 
--- [PASA - No salta]
--- Asociar la incidencia al último préstamo registrado de ese ejemplar (8) sí se permite.
-INSERT INTO incidencias (descripcionDesperfecto, gravedad, oidP)
-VALUES ('Páginas arrancadas', 'Media', 8);
+-- 2. Gravedad 'Media' sobre oidE = 7 ('Muy bueno') -> estadoConservacion pasa a 'Malo'
+INSERT INTO incidencias (descripcionDesperfecto, gravedad, oidP) VALUES
+('Libro mojado', 'Media', 12);
 
+-- 3. Gravedad 'Media' sobre oidE = 9 ('Bueno') -> estadoConservacion pasa a 'Malo'
+INSERT INTO incidencias (descripcionDesperfecto, gravedad, oidP) VALUES
+('Páginas pintadas', 'Media', 4);
 
--- =====================================================================
--- 3. PRUEBAS PARA tEjemplaresBuRn02 (RN-02: Deteriorado exige incidencia)
--- Nota: Este trigger actúa sobre UPDATE en ejemplares, no sobre INSERT.
--- =====================================================================
+-- 4. Gravedad 'Media' sobre oidE = 12 ('Muy malo') -> entra al ELSE interno, disponibilidad = FALSE (0)
+INSERT INTO incidencias (descripcionDesperfecto, gravedad, oidP) VALUES
+('Libro mojado', 'Media', 13);
 
--- [FALLA - Salta tEjemplaresBuRn02]
--- El último préstamo del ejemplar 12 (La historia interminable) es el 14 y no tiene incidencias.
--- Intentar marcarlo directamente como 'Deteriorado' dispara el trigger y bloquea el UPDATE.
--- UPDATE ejemplares
--- SET estadoConservacion = 'Deteriorado'
--- WHERE oidE = 12;
+-- 5. Gravedad 'Alta' sobre oidE = 1 ('Bueno') -> entra al ELSE principal, disponibilidad = FALSE (0)
+INSERT INTO incidencias (descripcionDesperfecto, gravedad, oidP) VALUES
+('Páginas arrancadas', 'Alta', 3);
 
--- [PASA - No salta]
--- Primero registramos la incidencia sobre su último préstamo (14) con un INSERT,
--- y ahora el trigger sí permite actualizar el ejemplar 12 a 'Deteriorado'.
-INSERT INTO incidencias (descripcionDesperfecto, gravedad, oidP)
-VALUES ('Libro mojado', 'Alta', 14);
-
-UPDATE ejemplares
-SET estadoConservacion = 'Deteriorado'
-WHERE oidE = 12;
-
+-- Comprobación
+SELECT oidE, codigo, estadoConservacion, disponibilidad
+FROM ejemplares
+WHERE oidE IN (1, 2, 7, 9, 12)
+ORDER BY oidE;
 
 -- =====================================================================
 -- 4. PRUEBAS PARA tPrestamosBiRn03 (RN-03: Máximo 2 libros de lectura activos)
 -- =====================================================================
 
--- [FALLA - Salta tPrestamosBiRn03]
--- Sara (40679852K) ya tiene 2 libros de lectura activos: préstamos 4 y 5 (Escenario 3).
--- Al intentar sacar un 3.º de lectura (ejemplar 7), el trigger bloquea el INSERT.
--- INSERT INTO prestamos (fechaInicio, fechaLimite, fechaDevolucion, dni, oidE)
--- VALUES ('2026-11-02', '2026-11-16', NULL, '40679852K', 7);
-
--- [PASA - No salta]
--- Daniela (56789012E) tiene 3 préstamos activos, pero 2 son de 'Texto' (10 y 11) y solo 1 de lectura (12).
--- Como los de texto no cuentan, puede sacar su 2.º libro de lectura (ejemplar 7) sin que salte el trigger.
-INSERT INTO prestamos (fechaInicio, fechaLimite, fechaDevolucion, dni, oidE)
-VALUES ('2026-11-12', '2026-11-26', NULL, '56789012E', 7);
-
+#INSERT INTO prestamos (oidP, fechaInicio, fechaLimite, fechaDevolucion, dni, oidE) VALUES
+#(15, '2026-9-27', '2026-12-12', NULL, '40679852K', 7);
 
 -- =====================================================================
--- 5. PRUEBAS PARA tEjemplaresBiRn06 (RN-06: Código de ejemplar único)
+-- 5. PRUEBAS PARA RN-06: Código de ejemplar único
 -- =====================================================================
 
--- [FALLA - Salta tEjemplaresBiRn06]
--- El código 1 ya pertenece al ejemplar 1 (Jojolion). El trigger bloquea el duplicado.
--- INSERT INTO ejemplares (codigo, estadoConservacion, disponibilidad, oidL)
--- VALUES (1, 'Perfecto', TRUE, 11);
-
--- [PASA - No salta]
--- Al usar un código libre (14) para dar de alta una copia de Fundación (oidL = 11), se inserta sin problemas.
-INSERT INTO ejemplares (codigo, estadoConservacion, disponibilidad, oidL)
-VALUES (14, 'Perfecto', TRUE, 11);
-
-CREATE OR REPLACE VIEW vbiblioteca
-AS 
-SELECT * FROM alumnos NATURAL JOIN prestamos NATURAL JOIN ejemplares NATURAL JOIN incidencias NATURAL JOIN reservas;
-SELECT * FROM alumnos a
-LEFT JOIN prestamos p ON a.dni = p.dni
-LEFT JOIN ejemplares e ON p.oidE = e.oidE
-LEFT JOIN libros lp ON e.oidL = lp.oidL
-LEFT JOIN incidencias i ON p.oidP = i.oidP
-LEFT JOIN reservas r ON a.dni = r.dni
-LEFT JOIN libros lr ON r.oidL = lr.oidL;
-
-
-
-
-
-
-
-
+-- El código 1 ya pertenece al ejemplar 1 (Jojolion). El UNIQUE evita que se inserte.
+#INSERT INTO ejemplares (codigo, estadoConservacion, disponibilidad, oidL)
+#VALUES (1, 'Perfecto', TRUE, 11);
 
