@@ -136,6 +136,21 @@ BEGIN
 		END IF;
 END //
 
+-- RC-02.4: Establece el orden de prioridad a la hora de hacer la reserva de un libro.
+CREATE OR REPLACE TRIGGER trg
+BEFORE INSERT ON reservas
+FOR EACH ROW
+BEGIN
+    DECLARE v_max_prioridad INT DEFAULT 0;
+    
+    SELECT COALESCE(MAX(ordenPrioridad), 0)
+    INTO v_max_prioridad
+    FROM reservas
+    WHERE oidL = NEW.oidL;
+
+    SET NEW.ordenPrioridad = v_max_prioridad + 1;
+END //
+
 DELIMITER ;
 
 
