@@ -104,11 +104,11 @@ BEGIN
 		   ELSEIF (ejemplarDanado.estadoConservacion = 'Malo') THEN 
 		   	UPDATE ejemplares SET estadoConservacion = 'Muy malo' WHERE ejemplarDanado.oidE = oidE;
 		   ELSE 
-		      UPDATE ejemplares SET disponibilidad = FALSE WHERE ejemplarDanado.oidE = oidE;
+		      UPDATE ejemplares SET disponibilidad = FALSE, estadoConservacion = 'Muy malo' WHERE ejemplarDanado.oidE = oidE;
 		   END IF;
 		
 		ELSE 
-			UPDATE ejemplares SET disponibilidad = FALSE WHERE ejemplarDanado.oidE = oidE;
+			UPDATE ejemplares SET disponibilidad = FALSE, estadoConservacion = 'Muy malo' WHERE ejemplarDanado.oidE = oidE;
 		
 		END IF;
 END//
@@ -272,6 +272,8 @@ INSERT INTO reservas (fechaSolicitud, ordenPrioridad, estadoReserva, dni, oidL) 
 -- INSERT INTO incidencias (descripcionDesperfecto, gravedad, oidP) VALUES ('Páginas pintadas', 'Media', 9);
 -- Caso B: Gravedad 'Alta' sobre oidE = 13 ('Muy bueno', préstamo 11) -> pasa disponibilidad a FALSE
 -- INSERT INTO incidencias (descripcionDesperfecto, gravedad, oidP) VALUES ('Páginas arrancadas', 'Alta', 11);
+-- Visualización de la modificacion del estado del ejemplar
+-- SELECT oidE, estadoConservacion, disponibilidad FROM ejemplares NATURAL JOIN prestamos WHERE oidP IN (9,11);
 
 -- 3. RN-03 (trgLimitePrestamos): Sara (40679852K) ya tiene 2 préstamos activos con esLecturaObligatoria = FALSE (oidE 6 y 10).
 -- INSERT INTO prestamos (fechaInicio, fechaLimite, fechaDevolucion, dni, oidE)
