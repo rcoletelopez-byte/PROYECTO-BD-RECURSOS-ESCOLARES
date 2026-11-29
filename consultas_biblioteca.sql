@@ -22,7 +22,7 @@ WHERE p.fechaDevolucion IS NULL;
 DELIMITER //
 CREATE OR REPLACE PROCEDURE pEjemplaresRetirados () 
 BEGIN
-		SELECT codigo AS codigo_ejemplar, titulo, genero, nombre AS alumno_causante, curso, 
+		SELECT codigo AS codigo_ejemplar, titulo, genero, nombre AS alumno_causante, apellidos, curso, 
 		i.descripcionDesperfecto AS descripcion_incidencia , i.gravedad, estadoConservacion
 		FROM ejemplares e JOIN libros l ON e.oidL=l.oidL  
 		JOIN prestamos p ON e.oidE=p.oidE
