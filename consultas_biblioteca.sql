@@ -59,13 +59,8 @@ BEGIN
 END //
 DELIMITER ;
 
-SELECT
-    p.oidP,
-    nombre,
-    apellidos,
-    l.titulo,
-    fDiasPrestado(p.oidP) AS diasPrestados,
-    fechaDevolucion IS NULL AS retrasado
+SELECT p.oidP, nombre, apellidos, l.titulo, 
+fDiasPrestado(p.oidP) AS diasPrestados, fechaDevolucion IS NULL AS retrasado
 FROM prestamos p
 JOIN alumnos a ON p.dni = a.dni
 JOIN ejemplares e ON p.oidE = e.oidE
