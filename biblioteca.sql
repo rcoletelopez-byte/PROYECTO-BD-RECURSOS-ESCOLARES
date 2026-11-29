@@ -131,7 +131,9 @@ END //
 DELIMITER ;
 
 
--- Alumnos (datos exactos de los escenarios del documento)
+-- POBLADO DE TABLAS (adaptado al nuevo esquema, triggers y escenarios)
+
+-- Alumnos (15 alumnos en total)
 INSERT INTO alumnos (dni, nombre, apellidos, curso, comedor) VALUES
 ('51234876P', 'Pablo',   'Gil Soto',           3, TRUE),
 ('72940183F', 'Lucía',   'Pérez Ruiz',         2, TRUE),
@@ -143,64 +145,99 @@ INSERT INTO alumnos (dni, nombre, apellidos, curso, comedor) VALUES
 ('12345678A', 'Lucía',   'Gómez Ortiz',        2, TRUE),
 ('66698510S', 'Nuria',   'Campos Rey',         4, FALSE),
 ('39482015L', 'Carmen',  'Ortiz Vega',         1, TRUE),
-('78901234G', 'Elena',   'Serrano Molina',     5, FALSE);
+('78901234G', 'Elena',   'Serrano Molina',     5, FALSE),
+('91827364M', 'Hugo',    'Sánchez Romero',     4, TRUE),
+('28374651N', 'Valeria', 'Castro Méndez',      6, FALSE),
+('64738291P', 'Álvaro',  'Ruiz Delgado',       5, TRUE),
+('19283746Q', 'Sofía',   'Molina Herrero',     1, FALSE);
 
--- Libros
+-- Libros (15 títulos de lectura y didácticos)
 INSERT INTO libros (oidL, titulo, editorial, genero, esLecturaObligatoria) VALUES
-(1,  'Jojolion',                  'Ivrea',      'Aventura',        TRUE),
-(2,  'Matilda',                   'SM',         'Infantil',        TRUE),
-(3,  'La Celestina',              'SM',         'Drama',           TRUE),
-(4,  'El principito',             'SM',         'Fábula',          FALSE),
-(5,  'La historia interminable',  'Alfaguara',  'Fantasía',        FALSE),
-(6,  'El Hobbit',                 'Minotauro',  'Fantasía',        TRUE),
-(7,  'La sombra del viento',      'Planeta',    'Misterio',        FALSE),
-(8,  'Los juegos del hambre',     'Molino',     'Juvenil',         FALSE),
-(9,  'Matemáticas 5.º',           'Santillana', 'Didactico',           FALSE),
-(10, 'Lengua Castellana 6.º',     'Santillana', 'Didactico',           FALSE),
-(11, 'Fundación',                 'Debolsillo', 'Ciencia Ficción', FALSE);
+(1,  'Jojolion',                           'Ivrea',        'Aventura',        TRUE),
+(2,  'Matilda',                            'SM',           'Infantil',        TRUE),
+(3,  'La Celestina',                       'SM',           'Drama',           TRUE),
+(4,  'El principito',                      'SM',           'Fábula',          FALSE),
+(5,  'La historia interminable',           'Alfaguara',    'Fantasía',        FALSE),
+(6,  'El Hobbit',                          'Minotauro',    'Fantasía',        TRUE),
+(7,  'La sombra del viento',               'Planeta',      'Misterio',        FALSE),
+(8,  'Los juegos del hambre',              'Molino',       'Juvenil',         FALSE),
+(9,  'Matemáticas 5.º',                    'Santillana',   'Didactico',       TRUE),
+(10, 'Lengua Castellana 6.º',              'Santillana',   'Didactico',       TRUE),
+(11, 'Fundación',                          'Debolsillo',   'Ciencia Ficción', FALSE),
+(12, 'Harry Potter y la piedra filosofal', 'Salamandra',   'Fantasía',        FALSE),
+(13, 'Ciencias Naturales 4.º',             'Anaya',        'Didactico',       TRUE),
+(14, 'Don Quijote (Adaptación)',           'Vicens Vives', 'Clásico',         TRUE),
+(15, 'Charlie y la fábrica de chocolate',  'Alfaguara',    'Infantil',        FALSE);
 
--- Ejemplares (nacen en TRUE para que RC-02.1 permita registrar sus préstamos activos)
+-- Ejemplares (20 copias físicas)
 INSERT INTO ejemplares (oidE, codigo, estadoConservacion, disponibilidad, oidL) VALUES
-(1,  1,  'Bueno', TRUE, 1),
+(1,  1,  'Bueno',     TRUE, 1),
 (2,  2,  'Muy bueno', TRUE, 2),
-(3,  3,  'Bueno',    TRUE, 6),
-(4,  4,  'Malo', TRUE, 6),
+(3,  3,  'Bueno',     TRUE, 6),
+(4,  4,  'Malo',      TRUE, 6),
 (5,  5,  'Muy malo',  TRUE, 6),
-(6,  6,  'Bueno',    TRUE, 7),
-(7,  7,  'Muy bueno',  TRUE, 8),
-(8,  8,  'Bueno',    TRUE, 9),
-(9,  9,  'Bueno',    TRUE, 9),
-(10, 10, 'Malo', TRUE, 4),
-(11, 11, 'Malo', TRUE, 3),
-(12, 12, 'Muy malo', TRUE, 5),
-(13, 13, 'Muy bueno', TRUE, 10);
+(6,  6,  'Bueno',     TRUE, 7),
+(7,  7,  'Muy bueno', TRUE, 8),
+(8,  8,  'Bueno',     TRUE, 9),
+(9,  9,  'Malo',      TRUE, 9),
+(10, 10, 'Bueno',     TRUE, 4),
+(11, 11, 'Muy bueno', TRUE, 3),
+(12, 12, 'Muy malo',  TRUE, 5),
+(13, 13, 'Muy bueno', TRUE, 10),
+(14, 14, 'Muy bueno', TRUE, 12),
+(15, 15, 'Bueno',     TRUE, 12),
+(16, 16, 'Muy bueno', TRUE, 13),
+(17, 17, 'Bueno',     TRUE, 13),
+(18, 18, 'Bueno',     TRUE, 14),
+(19, 19, 'Muy bueno', TRUE, 15),
+(20, 20, 'Bueno',     TRUE, 11);
 
--- Préstamos
+-- Préstamos (20 registros entre históricos y activos)
 INSERT INTO prestamos (oidP, fechaInicio, fechaLimite, fechaDevolucion, dni, oidE) VALUES
+-- Escenario 2: historial previo de Matilda (oidE = 2)
 (1,  '2026-10-01', '2026-10-15', '2026-10-14', '51234876P', 2),
 (2,  '2026-10-25', '2026-11-05', '2026-11-02', '72940183F', 2),
+-- Escenario 1 (RN-01): préstamo vencido de Juan
 (3,  '2026-10-20', '2026-10-30', NULL,         '77975237R', 1),
-(4,  '2026-10-28', '2026-11-11', NULL,         '40679852K', 9),
+-- Escenario 3 (RN-03): Sara con 2 libros no obligatorios activos (oidE 6 y 10)
+(4,  '2026-10-28', '2026-11-11', NULL,         '40679852K', 6),
 (5,  '2026-10-25', '2026-11-05', NULL,         '40679852K', 10),
+-- Préstamos históricos y en plazo
 (7,  '2026-09-10', '2026-09-24', '2026-09-22', '77975237R', 3),
 (8,  '2026-09-28', '2026-10-12', '2026-10-20', '89635244G', 3),
 (9,  '2026-11-18', '2026-12-02', NULL,         '89635244G', 4),
+-- Daniela con 2 didácticos/obligatorios (oidE 8 y 13) + 1 obligatorio (oidE 11)
 (10, '2026-11-09', '2026-11-30', NULL,         '56789012E', 8),
 (11, '2026-11-09', '2026-11-30', NULL,         '56789012E', 13),
 (12, '2026-10-05', '2026-10-19', '2026-10-19', '23456789B', 7),
-(13, '2026-09-15', '2026-09-29', '2026-09-25', '12345678A', 12);
+(13, '2026-09-15', '2026-09-29', '2026-09-25', '12345678A', 12),
+(14, '2026-11-10', '2026-11-30', NULL,         '56789012E', 11),
+-- Nuevos préstamos adicionales
+(15, '2026-10-10', '2026-10-24', '2026-10-23', '91827364M', 14),
+(16, '2026-11-15', '2026-11-29', NULL,         '91827364M', 16),
+(17, '2026-11-12', '2026-11-26', NULL,         '28374651N', 14),
+(18, '2026-11-14', '2026-11-28', NULL,         '28374651N', 19),
+(19, '2026-10-02', '2026-10-16', '2026-10-18', '64738291P', 18),
+(20, '2026-11-19', '2026-12-03', NULL,         '39482015L', 20);
 
-
--- Escenario 6: Préstamo activo de Nuria sobre Matilda (ejemplar 2)
+-- Escenario 6: Préstamo activo de Nuria sobre Matilda (oidE = 2)
 INSERT INTO prestamos (oidP, fechaInicio, fechaLimite, fechaDevolucion, dni, oidE) VALUES
 (6, '2026-11-02', '2026-11-16', NULL, '66698510S', 2);
+
+-- Incidencias iniciales (activan trgIncidenciaEjemplares automáticamente)
+INSERT INTO incidencias (descripcionDesperfecto, gravedad, oidP) VALUES
+('Páginas arrancadas', 'Leve',  2),  -- Degrada oidE = 2 (Matilda) de 'Muy bueno' a 'Malo'
+('Páginas pintadas',   'Leve',  8),  -- Degrada oidE = 3 (El Hobbit) de 'Bueno' a 'Malo'
+('Libro mojado',       'Media', 13), -- oidE = 12 estaba en 'Muy malo' -> disponibilidad = FALSE
+('Páginas pintadas',   'Leve',  15), -- Degrada oidE = 14 (Harry Potter) de 'Muy bueno' a 'Malo'
+('Libro mojado',       'Media', 19); -- Degrada oidE = 18 (Don Quijote) de 'Bueno' a 'Malo'
 
 -- Se actualiza a FALSE la disponibilidad de todos los ejemplares con préstamo activo
 UPDATE ejemplares
 SET disponibilidad = FALSE
 WHERE oidE IN (SELECT oidE FROM prestamos WHERE fechaDevolucion IS NULL);
 
--- Reservas (se ejecutan al final cuando Matilda ya figura como no disponible para cumplir tReservasBi)
+-- Reservas (10 solicitudes en distintos estados)
 INSERT INTO reservas (fechaSolicitud, ordenPrioridad, estadoReserva, dni, oidL) VALUES
 ('2026-11-02', 1, 'Pendiente',  '89635244G', 2),
 ('2026-11-04', 2, 'Pendiente',  '51234876P', 2),
@@ -208,59 +245,30 @@ INSERT INTO reservas (fechaSolicitud, ordenPrioridad, estadoReserva, dni, oidL) 
 ('2026-10-20', 1, 'Notificada', '78901234G', 8),
 ('2026-09-20', 1, 'Completada', '89635244G', 6),
 ('2026-10-10', 1, 'Cancelada',  '23456789B', 3),
-('2026-11-10', 1, 'Pendiente',  '12345678A', 11);
+('2026-11-10', 1, 'Pendiente',  '12345678A', 11),
+('2026-11-16', 1, 'Pendiente',  '64738291P', 12),
+('2026-11-18', 2, 'Pendiente',  '19283746Q', 12),
+('2026-11-20', 1, 'Pendiente',  '78901234G', 15);
+
 
 -- =====================================================================
--- 1. PRUEBAS PARA RN-01: Bloqueo por préstamos vencidos
+-- PRUEBAS DE REGLAS DE NEGOCIO (descomentar una a una para probar)
 -- =====================================================================
 
--- Juan (77975237R) tiene el préstamo 3 vencido desde el 2026-10-30 (Escenario 1).
--- Al intentar sacar otro libro el 2026-11-02, el trigger bloquea el INSERT.
-#INSERT INTO prestamos (fechaInicio, fechaLimite, fechaDevolucion, dni, oidE)
-#VALUES ('2026-11-02', '2026-11-16', NULL, '77975237R', 3);
+-- 1. RN-01 (trgPrestamosVencidos): Juan (77975237R) tiene el préstamo 3 vencido desde el 2026-10-30.
+-- INSERT INTO prestamos (fechaInicio, fechaLimite, fechaDevolucion, dni, oidE)
+-- VALUES ('2026-11-02', '2026-11-16', NULL, '77975237R', 5);
 
--- =====================================================================
--- 2. PRUEBAS RN-02: Incidencia al último préstamo
--- =====================================================================
+-- 2. RN-02 (trgIncidenciaEjemplares):
+-- Caso A: Gravedad 'Media' sobre oidE = 4 ('Malo', préstamo 9) -> pasa a 'Muy malo'
+-- INSERT INTO incidencias (descripcionDesperfecto, gravedad, oidP) VALUES ('Páginas pintadas', 'Media', 9);
+-- Caso B: Gravedad 'Alta' sobre oidE = 13 ('Muy bueno', préstamo 11) -> pasa disponibilidad a FALSE
+-- INSERT INTO incidencias (descripcionDesperfecto, gravedad, oidP) VALUES ('Páginas arrancadas', 'Alta', 11);
 
--- 1. Gravedad 'Leve' sobre oidE = 2 ('Muy bueno') -> estadoConservacion pasa a 'Malo'
-INSERT INTO incidencias (descripcionDesperfecto, gravedad, oidP) VALUES
-('Páginas pintadas', 'Leve', 1);
+-- 3. RN-03 (trgLimitePrestamos): Sara (40679852K) ya tiene 2 préstamos activos con esLecturaObligatoria = FALSE (oidE 6 y 10).
+-- INSERT INTO prestamos (fechaInicio, fechaLimite, fechaDevolucion, dni, oidE)
+-- VALUES ('2026-11-02', '2026-11-16', NULL, '40679852K', 7);
 
--- 2. Gravedad 'Media' sobre oidE = 7 ('Muy bueno') -> estadoConservacion pasa a 'Malo'
-INSERT INTO incidencias (descripcionDesperfecto, gravedad, oidP) VALUES
-('Libro mojado', 'Media', 12);
-
--- 3. Gravedad 'Media' sobre oidE = 9 ('Bueno') -> estadoConservacion pasa a 'Malo'
-INSERT INTO incidencias (descripcionDesperfecto, gravedad, oidP) VALUES
-('Páginas pintadas', 'Media', 4);
-
--- 4. Gravedad 'Media' sobre oidE = 12 ('Muy malo') -> entra al ELSE interno, disponibilidad = FALSE (0)
-INSERT INTO incidencias (descripcionDesperfecto, gravedad, oidP) VALUES
-('Libro mojado', 'Media', 13);
-
--- 5. Gravedad 'Alta' sobre oidE = 1 ('Bueno') -> entra al ELSE principal, disponibilidad = FALSE (0)
-INSERT INTO incidencias (descripcionDesperfecto, gravedad, oidP) VALUES
-('Páginas arrancadas', 'Alta', 3);
-
--- Comprobación
-SELECT oidE, codigo, estadoConservacion, disponibilidad
-FROM ejemplares
-WHERE oidE IN (1, 2, 7, 9, 12)
-ORDER BY oidE;
-
--- =====================================================================
--- 4. PRUEBAS PARA tPrestamosBiRn03 (RN-03: Máximo 2 libros de lectura activos)
--- =====================================================================
-
-#INSERT INTO prestamos (oidP, fechaInicio, fechaLimite, fechaDevolucion, dni, oidE) VALUES
-#(15, '2026-9-27', '2026-12-12', NULL, '40679852K', 7);
-
--- =====================================================================
--- 5. PRUEBAS PARA RN-06: Código de ejemplar único
--- =====================================================================
-
--- El código 1 ya pertenece al ejemplar 1 (Jojolion). El UNIQUE evita que se inserte.
-#INSERT INTO ejemplares (codigo, estadoConservacion, disponibilidad, oidL)
-#VALUES (1, 'Perfecto', TRUE, 11);
-
+-- 4. RN-06 (Restricción UNIQUE en codigo): El código 1 ya pertenece a oidE = 1.
+-- INSERT INTO ejemplares (codigo, estadoConservacion, disponibilidad, oidL)
+-- VALUES (1, 'Muy bueno', TRUE, 11);
