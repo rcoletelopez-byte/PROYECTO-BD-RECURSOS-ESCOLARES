@@ -54,87 +54,119 @@ CREATE TABLE pedidosCompra (
 );
 
 -- Triggers
+-- NOTA sobre @alertaStock: un SIGNAL de error (45000) cancela la operación, así que no
+-- sirve para avisar de algo que SÍ debe guardarse (p. ej. dejar un artículo a 0).
+-- Por eso el aviso se deja en la variable de sesión @alertaStock, que se consulta
+-- con SELECT @alertaStock; en la misma pestaña de consulta, justo tras el INSERT/UPDATE.
 
--- RN-04: recalcula el estado del artículo cada vez que cambia su stock o su mínimo
--- y deja en @alertaStock el aviso para Dirección cuando el artículo
--- PASA a 'Sin Unidades' (SinStock) o a 'Requiere Reposicion' (StockBajo).
+-- RC-03.2: no se puede sacar o dar de baja más stock del que hay
 DELIMITER //
-CREATE TRIGGER tArticulosBu
-BEFORE UPDATE ON articulos
-FOR EACH ROW
-BEGIN
-    IF NEW.stockActual = 0 THEN
-        SET NEW.estadoArticulo = 'Sin Unidades';
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Sin unidades';
-    ELSEIF NEW.stockActual <= NEW.stockMinimo THEN
-        SET NEW.estadoArticulo = 'Requiere Reposicion';
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Requiere reposición';
-    ELSE
-        SET NEW.estadoArticulo = 'Cantidad Adecuada';
-    END IF;
-END//
-DELIMITER ;
-
-
--- RC-03.2: no se puede sacar o dar de baja más stock del disponible
--- (solo valida; no modifica nada antes de que el movimiento se haya aceptado)
-DELIMITER //
-CREATE TRIGGER tMovimientosStockBi
+CREATE OR REPLACE TRIGGER tMovimientosStockBi
 BEFORE INSERT ON movimientosStock
 FOR EACH ROW
 BEGIN
-    DECLARE vStock INT DEFAULT 0;
+    DECLARE n INT;
 
-    SELECT stockActual INTO vStock
-      FROM articulos
-     WHERE oidAr = NEW.oidAr;
+    SET @alertaStock = NULL;
+    SET n = (SELECT stockActual FROM articulos WHERE oidAr = new.oidAr);
 
-    IF NEW.tipoMvto IN ('Salida', 'Baja') AND NEW.cantidad > vStock THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Stock insuficiente para realizar el movimiento';
+    IF (new.tipoMvto IN ('Salida', 'Baja') AND new.cantidad > n) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT =
+        'Stock insuficiente para realizar el movimiento';
     END IF;
-
-    SET vDelta = CASE NEW.tipoMvto
-        WHEN 'Entrada' THEN NEW.cantidad
-        WHEN 'Salida'  THEN -NEW.cantidad
-        WHEN 'Baja'    THEN -NEW.cantidad
-        ELSE 0
-    END;
-
-    IF vDelta <> 0 THEN
-        UPDATE articulos
-           SET stockActual = vStock + vDelta
-         WHERE oidAr = NEW.oidAr;
-    END IF;
-END//
+END //
 DELIMITER ;
 
 
--- Aplica el movimiento al stock una vez insertado: Entrada suma; Salida y Baja
--- restan; Transferencia no cambia el stock. El UPDATE dispara tArticulosBu,
--- que recalcula el estado y genera el aviso.
+-- Aplica el movimiento al stock: Entrada suma; Salida y Baja restan;
+-- Transferencia no cambia el stock. El UPDATE dispara tArticulosBu.
 DELIMITER //
-CREATE TRIGGER tMovimientosStockAi
+CREATE OR REPLACE TRIGGER tMovimientosStockAi
 AFTER INSERT ON movimientosStock
 FOR EACH ROW
 BEGIN
-    DECLARE vDelta INT DEFAULT 0;
-
-    SET vDelta = CASE NEW.tipoMvto
-        WHEN 'Entrada' THEN NEW.cantidad
-        WHEN 'Salida'  THEN -NEW.cantidad
-        WHEN 'Baja'    THEN -NEW.cantidad
-        ELSE 0
-    END;
-
-    IF vDelta <> 0 THEN
-        UPDATE articulos
-           SET stockActual = stockActual + vDelta
-         WHERE oidAr = NEW.oidAr;
+    IF (new.tipoMvto = 'Entrada') THEN
+        UPDATE articulos SET stockActual = stockActual + new.cantidad
+        WHERE oidAr = new.oidAr;
+    ELSEIF (new.tipoMvto IN ('Salida', 'Baja')) THEN
+        UPDATE articulos SET stockActual = stockActual - new.cantidad
+        WHERE oidAr = new.oidAr;
     END IF;
-END//
+END //
+DELIMITER ;
+
+
+-- RN-04: recalcula el estado del artículo cuando cambia su stock o su mínimo
+-- y deja en @alertaStock el aviso para Dirección si pasa a 'Sin Unidades'
+-- (SinStock) o a 'Requiere Reposicion' (StockBajo).
+DELIMITER //
+CREATE OR REPLACE TRIGGER tArticulosBu
+BEFORE UPDATE ON articulos
+FOR EACH ROW
+BEGIN
+    SET @alertaStock = NULL;
+
+    IF (new.stockActual = 0) THEN
+        SET new.estadoArticulo = 'Sin Unidades';
+        IF (old.estadoArticulo <> 'Sin Unidades') THEN
+            SET @alertaStock = CONCAT('SinStock: ', new.nombre, ' se ha quedado sin unidades');
+        END IF;
+    ELSEIF (new.stockActual <= new.stockMinimo) THEN
+        SET new.estadoArticulo = 'Requiere Reposicion';
+        IF (old.estadoArticulo <> 'Requiere Reposicion') THEN
+            SET @alertaStock = CONCAT('StockBajo: ', new.nombre, ' requiere reposicion (quedan ',
+                                      new.stockActual, ', minimo ', new.stockMinimo, ')');
+        END IF;
+    ELSE
+        SET new.estadoArticulo = 'Cantidad Adecuada';
+    END IF;
+END //
 DELIMITER ;
 
 SET @alertaStock = NULL;
+
+
+-- Cursor: recalcula el stock de cada artículo a partir de su histórico de movimientos
+-- y corrige los que no coinciden (es la versión que "arregla" lo que detecta la CONSULTA 5).
+-- Recorre los artículos uno a uno y decide fila a fila si hay que corregir.
+DELIMITER //
+CREATE OR REPLACE PROCEDURE pRecalcularStock()
+BEGIN
+    DECLARE vOid SMALLINT;
+    DECLARE vGuardado INT;
+    DECLARE vReal INT;
+    DECLARE corregidos INT DEFAULT 0;
+    DECLARE done BOOLEAN DEFAULT FALSE;
+    DECLARE curArticulos CURSOR FOR
+        SELECT a.oidAr, a.stockActual,
+               IFNULL(SUM(CASE m.tipoMvto
+                            WHEN 'Entrada' THEN  m.cantidad
+                            WHEN 'Salida'  THEN -m.cantidad
+                            WHEN 'Baja'    THEN -m.cantidad
+                            ELSE 0
+                          END), 0)
+          FROM articulos a
+          LEFT JOIN movimientosStock m ON m.oidAr = a.oidAr
+         GROUP BY a.oidAr, a.stockActual;
+    DECLARE CONTINUE HANDLER FOR NOT FOUND SET done := TRUE;
+
+    OPEN curArticulos;
+    readLoop: LOOP
+        FETCH curArticulos INTO vOid, vGuardado, vReal;
+        IF done THEN
+            LEAVE readLoop;
+        END IF;
+
+        IF (vGuardado <> vReal) THEN
+            UPDATE articulos SET stockActual = vReal WHERE oidAr = vOid;
+            SET corregidos = corregidos + 1;
+        END IF;
+    END LOOP;
+    CLOSE curArticulos;
+
+    SELECT corregidos AS articulosCorregidos;
+END //
+DELIMITER ;
 
 
 -- Poblacion: Articulos
@@ -259,18 +291,31 @@ INSERT INTO pedidosCompra (oidPc, fechaPedido, unidades, precio, oidAr, oidPr) V
 (9,  '2026-09-02', 6,  540.00, 13, 3),  -- pedido de mayor importe
 (10, '2026-09-02', 20, 60.00,  14, 3);
 
--- Comprobacion tras cargar
-SHOW TRIGGERS;
-SELECT @alertaStock AS ultimaAlertaTrasCarga;
-SELECT oidAr, nombre, stockActual, estadoArticulo FROM articulos;
+-- Comprobacion tras cargar (ejecutar a mano)
+-- SHOW TRIGGERS;
+-- SELECT @alertaStock AS ultimaAlertaTrasCarga;
+-- SELECT oidAr, nombre, stockActual, estadoArticulo FROM articulos;
 
 -- Pruebas (ejecutar a mano)
 -- RC-03.2: sacar más unidades de las que hay (tizas tiene 0) -> ERROR
 -- INSERT INTO movimientosStock (fecha, tipoMvto, cantidad, motivo, oidAr) VALUES ('2026-11-12', 'Salida', 1, 'Prueba', 7);
--- RN-04: llevar las cuerdas a 0 -> estado 'Sin Unidades' y aviso 'SinStock'
+-- RN-04: llevar las cuerdas a 0 -> estado 'Sin Unidades' y mostrar alerta 'SinStock'
 -- INSERT INTO movimientosStock (fecha, tipoMvto, cantidad, motivo, oidAr) VALUES ('2026-11-12', 'Baja', 3, 'Prueba', 3);
--- Subir el mínimo de las probetas a 20 -> pasa solo a 'Requiere Reposicion'
+-- SELECT @alertaStock AS alerta;
+-- RN-04: folios (stock 40, mínimo 15): sacar 20 -> queda 20, 'Cantidad Adecuada' y sin alerta;
+-- sacar 5 más -> queda 15 (<= mínimo), pasa a 'Requiere Reposicion' y alerta 'StockBajo'
+-- INSERT INTO movimientosStock (fecha, tipoMvto, cantidad, motivo, oidAr) VALUES ('2026-11-12', 'Salida', 20, 'Prueba', 4);
+-- SELECT @alertaStock AS alerta;
+-- INSERT INTO movimientosStock (fecha, tipoMvto, cantidad, motivo, oidAr) VALUES ('2026-11-12', 'Salida', 5, 'Prueba', 4);
+-- SELECT @alertaStock AS alerta;
+-- Subir el mínimo de las probetas a 20 -> pasa solo a 'Requiere Reposicion' y alerta 'StockBajo'
 -- UPDATE articulos SET stockMinimo = 20 WHERE oidAr = 14;
+-- SELECT @alertaStock AS alerta;
+-- Cursor: se rompe a mano el stock de las pelotas de baloncesto (debería ser 12) y se recalcula
+-- UPDATE articulos SET stockActual = 100 WHERE oidAr = 2;
+-- CALL pRecalcularStock();                               -- articulosCorregidos = 1
+-- SELECT oidAr, nombre, stockActual FROM articulos WHERE oidAr = 2;   -- vuelve a 12
+-- (la CONSULTA 5, la de auditoría, vuelve a salir vacía)
 
 
 
