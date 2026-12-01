@@ -1,4 +1,4 @@
-# Sistema de Gestión Integral de Recursos Escolares
+# Sistema de Gestión Integral de Recursos Escolares (SIGRE)
 
 Proyecto de Bases de Datos desarrollado para el CEIP Virgen del Rocío de Camas, Sevilla.
 La base de datos centraliza la gestión de la biblioteca, el inventario y el comedor escolar.
@@ -18,7 +18,7 @@ las comprobaciones habituales:
 
 ## Requisitos
 
-- MariaDB o MySQL compatible con procedimientos almacenados, triggers, vistas y `CHECK`.
+- MariaDB o MySQL compatible con procedimientos almacenados, triggers, vistas y CHECK.
 - Un cliente SQL como MariaDB CLI, MySQL Workbench o DBeaver.
 - Permisos suficientes para crear una base de datos y sus objetos.
 
@@ -34,14 +34,6 @@ los triggers y los procedimientos almacenados.
 
 `poblar_database.sql` añade los datos de prueba de alumnos, libros, ejemplares, préstamos,
 menús, asistencias, artículos, proveedores y movimientos.
-
-También se pueden ejecutar los scripts individuales de cada módulo:
-
-- `biblioteca.sql`
-- `inventario.sql`
-- `Comedor.sql`
-
-Estos archivos preparan una versión independiente del módulo correspondiente.
 
 ## Contenido de la base de datos
 
@@ -114,9 +106,6 @@ operaciones que vulneran una regla de negocio.
 
 - `crear_database.sql`: esquema unificado, restricciones, triggers y procedimientos.
 - `poblar_database.sql`: datos de ejemplo para probar los tres módulos.
-- `biblioteca.sql`: creación independiente del módulo de biblioteca.
-- `inventario.sql`: creación independiente del módulo de inventario.
-- `Comedor.sql`: creación independiente del módulo de comedor.
 - `consultas_biblioteca.sql`: consultas y función o procedimiento de biblioteca.
 - `consultas_triggers_biblioteca.sql`: informes y pruebas de biblioteca.
 - `consultas_triggers_inventario.sql`: informes y pruebas de inventario.
