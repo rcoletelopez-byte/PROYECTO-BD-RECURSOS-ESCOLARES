@@ -57,7 +57,7 @@ CREATE TABLE pedidosCompra (
 -- NOTA sobre @alertaStock: un SIGNAL de error (45000) cancela la operación, así que no
 -- sirve para avisar de algo que SÍ debe guardarse (p. ej. dejar un artículo a 0).
 -- Por eso el aviso se deja en la variable de sesión @alertaStock, que se consulta
--- con SELECT @alertaStock; en la misma pestaña de consulta, justo tras el INSERT/UPDATE.
+-- con SELECT @alertaStock; en la MISMA pestaña de consulta, justo tras el INSERT/UPDATE.
 
 -- RC-03.2: no se puede sacar o dar de baja más stock del que hay
 DELIMITER //
@@ -126,7 +126,7 @@ DELIMITER ;
 SET @alertaStock = NULL;
 
 
--- Cursor: recalcula el stock de cada artículo a partir de su histórico de movimientos
+-- CURSOR: recalcula el stock de cada artículo a partir de su histórico de movimientos
 -- y corrige los que no coinciden (es la versión que "arregla" lo que detecta la CONSULTA 5).
 -- Recorre los artículos uno a uno y decide fila a fila si hay que corregir.
 DELIMITER //
@@ -291,10 +291,10 @@ INSERT INTO pedidosCompra (oidPc, fechaPedido, unidades, precio, oidAr, oidPr) V
 (9,  '2026-09-02', 6,  540.00, 13, 3),  -- pedido de mayor importe
 (10, '2026-09-02', 20, 60.00,  14, 3);
 
--- Comprobacion tras cargar (ejecutar a mano)
--- SHOW TRIGGERS;
--- SELECT @alertaStock AS ultimaAlertaTrasCarga;
--- SELECT oidAr, nombre, stockActual, estadoArticulo FROM articulos;
+-- Comprobacion tras cargar
+SHOW TRIGGERS;
+SELECT @alertaStock AS ultimaAlertaTrasCarga;
+SELECT oidAr, nombre, stockActual, estadoArticulo FROM articulos;
 
 -- Pruebas (ejecutar a mano)
 -- RC-03.2: sacar más unidades de las que hay (tizas tiene 0) -> ERROR
@@ -316,7 +316,6 @@ INSERT INTO pedidosCompra (oidPc, fechaPedido, unidades, precio, oidAr, oidPr) V
 -- CALL pRecalcularStock();                               -- articulosCorregidos = 1
 -- SELECT oidAr, nombre, stockActual FROM articulos WHERE oidAr = 2;   -- vuelve a 12
 -- (la CONSULTA 5, la de auditoría, vuelve a salir vacía)
-
 
 
 -- Consultas SQL
@@ -389,3 +388,8 @@ SELECT a.oidAr, a.nombre, a.stockActual AS stockGuardado,
                   END), 0) AS stockRecalculado
   FROM articulos a LEFT JOIN movimientosStock m ON m.oidAr = a.oidAr
  GROUP BY a.oidAr, a.nombre, a.stockActual HAVING stockGuardado <> stockRecalculado;
+ 
+ 
+ 
+ 
+ 
